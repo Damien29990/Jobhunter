@@ -5,7 +5,9 @@ import { useTranslation } from 'react-i18next'
 import { Archive } from 'lucide-react'
 import JobCard from './JobCard'
 import JobShelfPanel from './JobShelfPanel'
+import JobSortBar from './JobSortBar'
 import { api } from '../lib/api'
+import { DEFAULT_JOB_SORT, EMPTY_FOUND_PERIOD, filterJobsByFoundPeriod, sortJobs } from '../lib/jobSort'
 
 export const PIPELINE_STAGES = [
   { key: 'discovered', color: '#64748b' },
@@ -68,6 +70,8 @@ export default function PipelineKanban({ candidateId, onSelectJob, onJobOrderCha
   const [shelfOpen, setShelfOpen] = useState(false)
   const [shelfCounts, setShelfCounts] = useState({ low_score: 0, expired: 0, unconsiderable: 0 })
   const [shelfJobs, setShelfJobs] = useState({ low_score: [], expired: [], unconsiderable: [] })
+  const [sort, setSort] = useState(DEFAULT_JOB_SORT)
+  const [shelfPeriod, setShelfPeriod] = useState(EMPTY_FOUND_PERIOD)
 
   useEffect(() => {
     let active = true
@@ -109,19 +113,27 @@ export default function PipelineKanban({ candidateId, onSelectJob, onJobOrderCha
     const m = { discovered: [], vetting: [], vetted: [], materials: [], applied: [] }
     for (const job of jobs) m[classify(job, dossierByCompany)].push(job)
     for (const key of COLUMN_KEYS) {
-      m[key].sort((a, b) => Number(!!a.expired) - Number(!!b.expired))
+      m[key] = sortJobs(m[key], sort)
     }
     return m
-  }, [jobs, dossierByCompany])
+  }, [jobs, dossierByCompany, sort])
+
+  const sortedShelf = useMemo(() => {
+    const m = {}
+    for (const key of SHELF_STAGE_KEYS) {
+      m[key] = sortJobs(filterJobsByFoundPeriod(shelfJobs[key], shelfPeriod), sort)
+    }
+    return m
+  }, [shelfJobs, sort, shelfPeriod])
 
   const jobsByStage = useMemo(() => {
     const m = {}
     for (const key of COLUMN_KEYS) m[key] = byCol[key].map((job) => job.id)
     for (const key of SHELF_STAGE_KEYS) {
-      m[key] = (shelfJobs[key] || []).map((job) => job.id)
+      m[key] = (sortedShelf[key] || []).map((job) => job.id)
     }
     return m
-  }, [byCol, shelfJobs])
+  }, [byCol, sortedShelf])
 
   useEffect(() => {
     onJobOrderChange?.(jobsByStage)
@@ -155,6 +167,9 @@ export default function PipelineKanban({ candidateId, onSelectJob, onJobOrderCha
           </button>
         </div>
       </div>
+      <div className="mb-2">
+        <JobSortBar sort={sort} onChange={setSort} />
+      </div>
       <div className="flex gap-3 overflow-x-auto kanban-scroll pb-2">
         {COLUMNS.map((col) => (
           <Column key={col.key} col={col} jobs={byCol[col.key]} dossierByCompany={dossierByCompany} onSelect={onSelectJob} t={t} />
@@ -163,6 +178,9 @@ export default function PipelineKanban({ candidateId, onSelectJob, onJobOrderCha
       <JobShelfPanel
         open={shelfOpen}
         tick={tick}
+        sort={sort}
+        onSortChange={setSort}
+        onPeriodChange={setShelfPeriod}
         onClose={() => setShelfOpen(false)}
         onSelectJob={(job, shelfStage) => {
           setShelfOpen(false)
